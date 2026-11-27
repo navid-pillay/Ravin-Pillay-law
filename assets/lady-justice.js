@@ -99,7 +99,7 @@
       var s = {
         part: part, rig: rig, op: r[2] / 100, w: w, trace: !!r[6],
         lower: !!LOWER_PARTS[part], serpent: part === 'serpent',
-        fill: ribbon(pts, w, r[4] / 100, r[5] / 100),
+        fill: ribbon(pts, w, r[4] / 100, r[5] / 100), ta: r[4] / 100, tb: r[5] / 100,
         color: part === 'blindfold' || GOLD_RIGS[rig] ? D.gold : D.ink,
         pts: pts, ymin: Math.min.apply(null, ys), ymax: Math.max.apply(null, ys),
         jit: (hash(n) - .5) * 2 * STAGGER, delay: hash(n + .5) * .15,
@@ -134,7 +134,7 @@
     p.moveTo(pts[0][0], pts[0][1]);
     for (var i = 1; i < pts.length; i++) p.lineTo(pts[i][0], pts[i][1]);
     p.closePath();
-    return { rig: D.rigs[m[0]] || null, path: p };
+    return { rig: D.rigs[m[0]] || null, path: p, pts: pts };
   });
 
   // ---- un-drawing when leaving the page
@@ -303,8 +303,37 @@
     };
   }
 
+  // ---- the arm bending at the elbow (hovering over the scales)
+  // `bend` turns the forearm about the elbow; points blend from bent (forearm)
+  // to still (upper arm) across the elbow so the sleeve flexes instead of
+  // breaking. The scales stay hanging level, with a little `swing`.
+  var ELBOW = [145, 448], bend = 0, swing = 0;
+  var armWeight = function (y) { var u = clamp((480 - y) / 80); return u * u * (3 - 2 * u); };
+  function bendPts(pts) {
+    var out = [];
+    for (var i = 0; i < pts.length; i++) {
+      var a = bend * armWeight(pts[i][1]) * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a);
+      var dx = pts[i][0] - ELBOW[0], dy = pts[i][1] - ELBOW[1];
+      out.push([ELBOW[0] + dx * c - dy * sn, ELBOW[1] + dx * sn + dy * c]);
+    }
+    return out;
+  }
+  function pathOf(pts) {
+    var p = new Path2D();
+    p.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) p.lineTo(pts[i][0], pts[i][1]);
+    p.closePath();
+    return p;
+  }
+  // where the hand (and so the scales) ends up: the forearm's full turn, then
+  // the scales turned back towards level, swinging a little as they settle
+  function handMatrix() {
+    return rot(bend, ELBOW).multiply(rot(-bend * .85 + swing, HAND));
+  }
+
   function renderHero(t, live) {
     var P = pose(t), W = canvas.width, H = canvas.height;
+    var bent = Math.abs(bend) > .01 || Math.abs(swing) > .01;
 
     // wings, with the figure cut out of them
     var wm = layers.wingMask.getContext('2d');
@@ -322,9 +351,12 @@
     wm.lineJoin = 'round';
     masks.forEach(function (m) {
       if (m.rig && !P.armMask) return;
-      apply(wm, m.rig ? V.multiply(P.rigs[m.rig]) : V);
-      wm.fill(m.path);
-      wm.stroke(m.path);
+      var path = m.path, M = m.rig ? V.multiply(P.rigs[m.rig]) : V;
+      if (bent && m.rig === 'arm') path = pathOf(bendPts(m.pts));
+      else if (bent && m.rig) M = V.multiply(handMatrix()).multiply(P.rigs[m.rig]);
+      apply(wm, M);
+      wm.fill(path);
+      wm.stroke(path);
     });
 
     apply(ctx, IDENTITY);
@@ -340,7 +372,18 @@
     ctx.drawImage(layers.figure, 0, 0);
     // arm and scales, each at its current pose
     RIG_ORDER.forEach(function (rig) {
-      apply(ctx, V.multiply(P.rigs[rig]).multiply(Vinv));
+      if (bent && rig === 'arm') {
+        // the arm is redrawn stroke by stroke so it can flex at the elbow
+        apply(ctx, V);
+        armStrokes.forEach(function (s) {
+          ctx.globalAlpha = s.op;
+          ctx.fillStyle = s.color;
+          ctx.fill(ribbon(bendPts(s.pts), s.w, s.ta, s.tb));
+        });
+        return;
+      }
+      var M = bent && rig !== 'arm' ? V.multiply(handMatrix()).multiply(P.rigs[rig]) : V.multiply(P.rigs[rig]);
+      apply(ctx, M.multiply(Vinv));
       ctx.globalAlpha = 1;
       ctx.drawImage(layers[rig], 0, 0);
     });
@@ -500,6 +543,53 @@
     frontR = goal = target();
     window.addEventListener('scroll', wake, { passive: true });
     wake();
+  }
+
+  // ---- hovering over the scales: the forearm rises and falls gently from the
+  // elbow and the pans sway. On touch screens a tap on the scales plays it once.
+  var armStrokes = strokes.filter(function (s) { return s.rig === 'arm'; });
+  if (!reduce && !side) {
+    var SCALES = [30, 150, 330, 470];        // drawing-space box round the scales and hand
+    var hovering = false, tapUntil = 0, amp = 0, phase = 0, swingV = 0, lastBend = 0, bobbing = false, last = 0;
+    var overScales = function (e) {
+      if (start === null || (performance.now() - start) / 1000 * SPEED < END) return false;
+      if (root.classList.contains('leaving')) return false;
+      var r = canvas.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return false;
+      var q = Vinv.transformPoint(new DOMPoint((e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height));
+      return q.x > SCALES[0] && q.x < SCALES[2] && q.y > SCALES[1] && q.y < SCALES[3];
+    };
+    var bob = function (now) {
+      var dt = Math.min(.05, (now - last) / 1000);
+      last = now;
+      var active = hovering || now < tapUntil;
+      amp += ((active ? 1 : 0) - amp) * Math.min(1, dt * 4);
+      phase += dt * 2.1;
+      bend = amp * 5 * Math.sin(phase);
+      // the pans lag behind the hand: a damped spring pushed by the arm's motion
+      swingV += (-60 * swing - 5 * swingV) * dt - (bend - lastBend) * 9;
+      swing += swingV * dt;
+      lastBend = bend;
+      renderHero(Infinity, []);
+      if (active || amp > .01 || Math.abs(swing) > .02 || Math.abs(swingV) > .05) requestAnimationFrame(bob);
+      else { bend = swing = swingV = lastBend = 0; amp = 0; bobbing = false; renderHero(Infinity, []); }
+    };
+    var startBob = function () {
+      if (bobbing) return;
+      bobbing = true;
+      phase = 0;
+      last = performance.now();
+      requestAnimationFrame(bob);
+    };
+    window.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'touch') return;
+      hovering = overScales(e);
+      if (hovering) startBob();
+    }, { passive: true });
+    document.addEventListener('pointerleave', function () { hovering = false; });
+    window.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' && overScales(e)) { tapUntil = performance.now() + 2600; startBob(); }
+    }, { passive: true });
   }
 
   var timer;
