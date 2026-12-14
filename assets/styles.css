@@ -59,10 +59,20 @@ img { max-width: 100%; display: block; }
 .muted { color: var(--muted); }
 
 /* ---------- Header: logo left, knob navigation right */
+/* Sticky: stays at the top while scrolling. See-through at the top of the page,
+   dark frosted glass once the page has scrolled under it (class set by site.js). */
 .site-header {
-  position: absolute;
+  position: fixed;
   inset: 0 0 auto;
   z-index: 10;
+  border-bottom: 1px solid transparent;
+  transition: background-color .35s ease, border-color .35s ease, -webkit-backdrop-filter .35s ease, backdrop-filter .35s ease;
+}
+.scrolled .site-header {
+  background-color: rgba(7, 8, 10, .78);
+  border-bottom-color: var(--line);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .site-header .wrap {
   display: flex;

@@ -11,6 +11,11 @@
     sessionStorage.removeItem('knobTurned');
   } catch (e) {}
 
+  // Sticky header: give it a backing once the page has scrolled under it.
+  var markScrolled = function () { root.classList.toggle('scrolled', window.scrollY > 8); };
+  markScrolled();
+  window.addEventListener('scroll', markScrolled, { passive: true });
+
   // The knobs sketch themselves in as the page loads, line by line like Lady
   // Justice (rim, knurling, rings, groove, shading), one knob after another.
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && Element.prototype.animate) {
