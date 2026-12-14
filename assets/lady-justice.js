@@ -545,12 +545,14 @@
     wake();
   }
 
-  // ---- hovering over the scales: the forearm rises and falls gently from the
-  // elbow and the pans sway. On touch screens a tap on the scales plays it once.
+  // ---- hovering over the scales: one gentle wave. The forearm rises and falls
+  // once from the elbow and the pans sway and settle; it plays again only after
+  // the pointer has left the scales and come back. On touch screens, a tap.
   var armStrokes = strokes.filter(function (s) { return s.rig === 'arm'; });
   if (!reduce && !side) {
     var SCALES = [30, 150, 330, 470];        // drawing-space box round the scales and hand
-    var hovering = false, tapUntil = 0, amp = 0, phase = 0, swingV = 0, lastBend = 0, bobbing = false, last = 0;
+    var WAVE = 1.6;                          // seconds for the one rise-and-fall
+    var hovering = false, waveT = 0, swingV = 0, lastBend = 0, bobbing = false, last = 0;
     var overScales = function (e) {
       if (start === null || (performance.now() - start) / 1000 * SPEED < END) return false;
       if (root.classList.contains('leaving')) return false;
@@ -562,33 +564,33 @@
     var bob = function (now) {
       var dt = Math.min(.05, (now - last) / 1000);
       last = now;
-      var active = hovering || now < tapUntil;
-      amp += ((active ? 1 : 0) - amp) * Math.min(1, dt * 4);
-      phase += dt * 2.1;
-      bend = amp * 5 * Math.sin(phase);
+      waveT = Math.min(WAVE, waveT + dt);
+      // up, down and back to rest in one smooth stroke
+      bend = 5 * Math.sin(waveT / WAVE * Math.PI * 2) * Math.sin(waveT / WAVE * Math.PI);
       // the pans lag behind the hand: a damped spring pushed by the arm's motion
       swingV += (-60 * swing - 5 * swingV) * dt - (bend - lastBend) * 9;
       swing += swingV * dt;
       lastBend = bend;
       renderHero(Infinity, []);
-      if (active || amp > .01 || Math.abs(swing) > .02 || Math.abs(swingV) > .05) requestAnimationFrame(bob);
-      else { bend = swing = swingV = lastBend = 0; amp = 0; bobbing = false; renderHero(Infinity, []); }
+      if (waveT < WAVE || Math.abs(swing) > .02 || Math.abs(swingV) > .05) requestAnimationFrame(bob);
+      else { bend = swing = swingV = lastBend = 0; bobbing = false; renderHero(Infinity, []); }
     };
-    var startBob = function () {
+    var wave = function () {
       if (bobbing) return;
       bobbing = true;
-      phase = 0;
+      waveT = 0;
       last = performance.now();
       requestAnimationFrame(bob);
     };
     window.addEventListener('pointermove', function (e) {
       if (e.pointerType === 'touch') return;
-      hovering = overScales(e);
-      if (hovering) startBob();
+      var over = overScales(e);
+      if (over && !hovering) wave();         // only on arriving over the scales
+      hovering = over;
     }, { passive: true });
     document.addEventListener('pointerleave', function () { hovering = false; });
     window.addEventListener('pointerdown', function (e) {
-      if (e.pointerType !== 'mouse' && overScales(e)) { tapUntil = performance.now() + 2600; startBob(); }
+      if (e.pointerType !== 'mouse' && overScales(e)) wave();
     }, { passive: true });
   }
 

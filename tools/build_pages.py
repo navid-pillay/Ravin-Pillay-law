@@ -55,7 +55,7 @@ FOOT = '''
   </footer>
 '''
 # Bump on every release so browsers fetch fresh CSS/JS instead of cached copies.
-VERSION = "2026-12-14a"
+VERSION = "2026-12-14b"
 
 def sketch_knob(seed):
     """A machined knob as a pencil sketch, in the same hand as Lady Justice: a
